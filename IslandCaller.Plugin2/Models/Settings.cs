@@ -93,7 +93,7 @@ namespace IslandCaller.Models
                 Version? savedVersion = ReadSavedVersion(IsC_RootKey);
                 if (savedVersion == null || savedVersion < Instance.General.Version)
                 {
-                    await MigrateAsync();
+                    await MigrateAsync(savedVersion);
                 }
 
                 if (HasLegacyDefaultProfileFile())
@@ -144,8 +144,12 @@ namespace IslandCaller.Models
         /// 成功（不抛出异常）后调用方才会继续加载并写入新版本号；
         /// 抛出异常则终止加载且不会写入新版本号。
         /// </summary>
-        private static Task MigrateAsync()
+        private static Task MigrateAsync(Version version)
         {
+            if (version < new Version(2, 2, 0, 0))
+            {
+                ClassIsland.Core.Controls.CommonTaskDialogs.ShowDialog("重要通知", "以前的classisland://Call url调用现已停止支持！\n请迁移到islandcaller:// url，具体说明详见插件中心的插件说明。");
+            }
             return Task.CompletedTask;
         }
 

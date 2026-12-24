@@ -8,7 +8,7 @@
   <ItemGroup>
     <None Include="$(UrlHandlerBinary)"
           Condition="'$(OS)' == 'Windows_NT'" Link="IslandCaller.UrlHandler.exe"
-          CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+          Visible="false" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
   </ItemGroup>
   <Target Name="CheckPrebuiltUrlHandler" BeforeTargets="PrepareForBuild" Condition="'$(UsePrebuiltUrlHandler)' == 'true'">
     <Error Condition="!Exists('$(UrlHandlerBinary)')" Text="Missing prebuilt UrlHandler EXE at $(UrlHandlerBinary)" />

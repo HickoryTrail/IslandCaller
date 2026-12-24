@@ -9,7 +9,7 @@
     <Compile Include="$(GlassRoot)NativeGlass.cs" Link="Services\NativeGlass.cs" />
     <None Include="$(GlassBinary)"
           Condition="'$(OS)' == 'Windows_NT'" Link="IslandCaller.NativeGlass.dll"
-          CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+          Visible="false" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
   </ItemGroup>
   <Target Name="CheckPrebuiltGlass" BeforeTargets="PrepareForBuild" Condition="'$(UsePrebuiltNativeGlass)' == 'true'">
     <Error Condition="!Exists('$(GlassBinary)')" Text="Missing prebuilt NativeGlass DLL at $(GlassBinary)" />

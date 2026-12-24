@@ -22,9 +22,16 @@
             IsEnabled="True"
             IsOpen="True"
             IsVisible="True"
-            IsClosable="False"
+            IsClosable="True"
+            Severity="Informational"
+            Message="📢高性能 LiquidGlass 效果现已上线！欢迎体验！"/>
+            <fa:FAInfoBar
+            IsEnabled="True"
+            IsOpen="True"
+            IsVisible="True"
+            IsClosable="True"
             Severity="Warning"
-            Message="LiquidGlass 为实验性主题，需要支持桌面复制的显卡。Mini 和点名结果可同时使用。"/>
+            Message="旧版classisland:// url 已经移除，请使用新版islandcaller:// "/>
         <!-- 基本设置 -->
         <ci:IconText Glyph="&#xEF27;" Text="基本设置" Margin="0,0,0,4"/>
         <!-- 下课禁用 -->

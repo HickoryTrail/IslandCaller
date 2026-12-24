@@ -58,8 +58,4 @@
     </Target>
     <Import Project="..\IslandCaller.NativeGlass\NativeGlass.targets" />
     <Import Project="..\IslandCaller.UrlHandler\UrlHandler.targets" />
-    <ItemGroup>
-      <None Remove="D:\Dev\IslandCaller\IslandCaller\IslandCaller.NativeGlass\bin\x64\Debug\IslandCaller.NativeGlass.dll" />
-      <None Remove="D:\Dev\IslandCaller\IslandCaller\IslandCaller.UrlHandler\bin\x64\Debug\IslandCaller.UrlHandler.exe" />
-    </ItemGroup>
 </Project>

@@ -74,7 +74,7 @@ IslandCaller 是基于 ClassIsland 2.0 插件 SDK开发的开源课堂点名插�
 ### 🪟 悬浮窗
 
 - **三种布局**：完整、紧凑、Mini；
-- **两种主题**：完整和紧凑布局使用 Fluent，Mini 可独立开启实验性 LiquidGlass；
+- **两种主题**：完整和紧凑布局使用 Fluent，Mini 可独立开启 LiquidGlass；
 - **自由调整**：大小缩放、位置记忆、自动限制在屏幕范围内、超级置顶；
 - **触控友好**：鼠标与触控/手写笔均可拖动，点击即点名、拖动不误触。
 
@@ -200,7 +200,7 @@ islandcaller://call?count=3&gender=male
 
 - **LiquidGlass 主题导致异常？**
   
-  - LiquidGlass 为实验性主题，仅供开发测试，需要支持 DXGI 桌面复制的显卡，教学/生产环境请使用 Fluent 主题。
+  - LiquidGlass 为实验性主题，仅供开发测试，需要支持 DXGI 桌面复制的显卡。
 
 - **我的数据保存在哪里？**
   
