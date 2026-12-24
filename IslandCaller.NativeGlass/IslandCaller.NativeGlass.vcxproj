@@ -52,6 +52,7 @@
     <ClInclude Include="Glass.h" />
     <FxCompile Include="Shaders\Vertex.hlsl"><ShaderType>Vertex</ShaderType></FxCompile>
     <FxCompile Include="Shaders\Blur.hlsl"><ShaderType>Compute</ShaderType></FxCompile>
+    <FxCompile Include="Shaders\Compare.hlsl"><ShaderType>Pixel</ShaderType></FxCompile>
     <FxCompile Include="Shaders\Composite.hlsl"><ShaderType>Pixel</ShaderType></FxCompile>
     <FxCompile Update="Shaders\*.hlsl">
       <ShaderModel>5.0</ShaderModel>

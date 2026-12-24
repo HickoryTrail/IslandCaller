@@ -8,6 +8,9 @@
 #include <windowsx.h>
 #define GLASS_BUILD
 #include "Blur.h"
+#include "Compare.h"
+#include <atomic>
+#include <thread>
 #include "Composite.h"
 #include "Glass.h"
 #include "Vertex.h"
@@ -179,6 +182,42 @@ struct Fonts
     }
 };
 
+static bool covered(HWND h, RECT area)
+{
+    DWORD cloak = 0;
+    if (IsIconic(h) || !IsWindowVisible(h) ||
+        (SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloak, sizeof cloak)) && cloak))
+        return true;
+    HRGN rest = CreateRectRgnIndirect(&area), cut = CreateRectRgn(0, 0, 0, 0);
+    bool hidden = false;
+    for (HWND w = GetWindow(h, GW_HWNDPREV); w; w = GetWindow(w, GW_HWNDPREV))
+    {
+        if (!IsWindowVisible(w) || IsIconic(w) ||
+            (GetWindowLongPtrW(w, GWL_EXSTYLE) & (WS_EX_LAYERED | WS_EX_TRANSPARENT)))
+            continue;
+        RECT r{}, clip{};
+        if (FAILED(DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof r)) ||
+            !IntersectRect(&clip, &area, &r))
+            continue;
+        if (SUCCEEDED(DwmGetWindowAttribute(w, DWMWA_CLOAKED, &cloak, sizeof cloak)) && cloak)
+            continue;
+        RECT bounds{};
+        if (GetWindowRgn(w, cut) == ERROR)
+            SetRectRgn(cut, r.left, r.top, r.right, r.bottom);
+        else if (GetWindowRect(w, &bounds))
+            OffsetRgn(cut, bounds.left, bounds.top);
+        if (CombineRgn(rest, rest, cut, RGN_DIFF) == NULLREGION)
+        {
+            hidden = true;
+            break;
+        }
+    }
+    DeleteObject(rest);
+    DeleteObject(cut);
+    return hidden;
+}
+
+constexpr UINT frameReady = WM_APP + 21;
 // Both windows consume the same duplication session on a monitor.
 struct Desktop
 {
@@ -186,9 +225,22 @@ struct Desktop
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<IDXGIOutputDuplication> dup;
-    ComPtr<ID3D11Texture2D> snapshot;
     DXGI_OUTPUT_DESC output{};
-    unsigned generation = 0;
+    double interval = 1. / 60;
+    std::vector<RECT> dirty;
+    std::vector<DXGI_OUTDUPL_MOVE_RECT> moves;
+    // Only AcquireNextFrame runs off the host thread. One outstanding lease per monitor.
+    std::thread worker;
+    std::atomic<bool> stop = false, ready = false;
+    std::atomic<HWND> target = nullptr;
+    HANDLE request = nullptr;
+    bool busy = false;
+    UINT timeout = 7;
+    bool throttle = false, wakeOnly = false;
+    HRESULT status = S_OK;
+    DXGI_OUTDUPL_FRAME_INFO info{};
+    ComPtr<IDXGIResource> resource;
+    double acquired = 0;
     bool lost = false;
     Desktop(HMONITOR monitor)
     {
@@ -219,30 +271,111 @@ struct Desktop
         CHECK(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                                 &level, 1, D3D11_SDK_VERSION, &dev, nullptr, &ctx));
         CHECK(selected->DuplicateOutput(dev.Get(), &dup));
-    }
-    void update()
-    {
-        DXGI_OUTDUPL_FRAME_INFO info{};
-        ComPtr<IDXGIResource> resource;
-        auto hr = dup->AcquireNextFrame(0, &info, &resource);
-        if (hr == DXGI_ERROR_WAIT_TIMEOUT)
-            return;
-        CHECK(hr);
-        if (info.LastPresentTime.QuadPart || !snapshot)
+
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (EnumDisplaySettingsW(output.DeviceName, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency >= 30)
+            interval = 1. / mode.dmDisplayFrequency;
+        request = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+        if (!request)
+            CHECK(HRESULT_FROM_WIN32(GetLastError()));
+        try
         {
-            ComPtr<ID3D11Texture2D> frame;
-            CHECK(resource.As(&frame));
-            if (!snapshot)
-            {
-                D3D11_TEXTURE2D_DESC d{};
-                frame->GetDesc(&d);
-                d.BindFlags = d.MiscFlags = 0;
-                CHECK(dev->CreateTexture2D(&d, nullptr, &snapshot));
-            }
-            ctx->CopyResource(snapshot.Get(), frame.Get());
-            ++generation;
+            worker = std::thread([this] {
+                for (;;)
+                {
+                    WaitForSingleObject(request, INFINITE);
+                    if (stop)
+                        return;
+                    if (throttle)
+                        Sleep(1);
+                    if (wakeOnly)
+                    {
+                        status = S_FALSE;
+                        ready = true;
+                        if (auto h = target.load())
+                            PostMessage(h, frameReady, 0, 0);
+                        continue;
+                    }
+                    info = {};
+                    status = dup->AcquireNextFrame(timeout, &info, &resource);
+                    acquired = seconds();
+                    ready = true;
+                    if (auto h = target.load())
+                        PostMessage(h, frameReady, 0, 0);
+                }
+            });
         }
-        CHECK(dup->ReleaseFrame());
+        catch (...)
+        {
+            CloseHandle(request);
+            throw;
+        }
+    }
+    void schedule(HWND h, UINT wait, bool pace, bool queryOnly = false)
+    {
+        target = h;
+        if (busy)
+            return;
+        busy = true;
+        timeout = wait;
+        throttle = pace;
+        wakeOnly = queryOnly;
+        SetEvent(request);
+    }
+    void shutdown()
+    {
+        if (worker.joinable())
+        {
+            stop = true;
+            SetEvent(request);
+            worker.join();
+            CloseHandle(request);
+            if (ready && !wakeOnly && SUCCEEDED(status))
+                dup->ReleaseFrame();
+            resource.Reset();
+            dup.Reset();
+        }
+    }
+    ~Desktop()
+    {
+        shutdown();
+    }
+    void metadata()
+    {
+        dirty.clear();
+        moves.clear();
+        UINT bytes = info.TotalMetadataBufferSize, n = 0;
+        if (!info.LastPresentTime.QuadPart || !bytes)
+            return;
+        dirty.resize(bytes / sizeof(RECT) + 1);
+        moves.resize(bytes / sizeof(DXGI_OUTDUPL_MOVE_RECT) + 1);
+        CHECK(dup->GetFrameDirtyRects(bytes, dirty.data(), &n));
+        dirty.resize(n / sizeof(RECT));
+        CHECK(dup->GetFrameMoveRects(bytes, moves.data(), &n));
+        moves.resize(n / sizeof(DXGI_OUTDUPL_MOVE_RECT));
+    }
+    RECT damage(RECT crop)
+    {
+        if (!info.LastPresentTime.QuadPart)
+            return {};
+        if (!info.TotalMetadataBufferSize)
+            return {0, 0, crop.right - crop.left, crop.bottom - crop.top};
+        RECT result{};
+        auto include = [&](RECT r) {
+            RECT clip{};
+            if (IntersectRect(&clip, &crop, &r))
+            {
+                OffsetRect(&clip, -crop.left, -crop.top);
+                UnionRect(&result, &result, &clip);
+            }
+        };
+
+        for (auto r : dirty)
+            include(r);
+        for (auto &m : moves)
+            include(m.DestinationRect);
+        return result;
     }
 };
 
@@ -276,8 +409,16 @@ struct Renderer
     ID3D11DeviceContext *ctx;
     int W, H;
     RECT full;
-    unsigned generation = 0, frames = 0;
-    POINT last{};
+
+    unsigned frames = 0, partial = 0, duplicates = 0, recrops = 0;
+    double totalMs = 0, peakMs = 0, start = 0;
+    ComPtr<ID3D11Predicate> query;
+    ComPtr<ID3D11PixelShader> compare;
+    ComPtr<ID3D11Texture2D> tile;
+    RECT lastShape{}, origin{}, pending{}, cached{}, area{}, changed{};
+    bool waiting = false, valid = false, moved = false, dragging = false, animate = false, paused = false;
+    double lastFrame = seconds(), check = 0;
+    float values[56]{};
     ComPtr<IDXGISwapChain1> chain;
     ComPtr<IDCompositionDevice> composition;
     ComPtr<IDCompositionTarget> target;
@@ -290,7 +431,7 @@ struct Renderer
     ComPtr<ID3D11RasterizerState> raster;
     ComPtr<ID3D11Buffer> params;
 
-    Image current, label, temp, soft;
+    Image current, previous, label, temp, soft;
     void makeLabel(Fonts &fonts, bool mini, bool enabled, float scale, const std::wstring &name, float textWidth)
     {
         label = {};
@@ -325,6 +466,10 @@ struct Renderer
         : desktop(d), dev(d->dev.Get()), ctx(d->ctx.Get()), W(w), H(height), full{0, 0, w, height}
     {
         current.create(dev, W, H);
+        previous.create(dev, W, H);
+        CHECK(dev->CreatePixelShader(g_Compare, sizeof g_Compare, nullptr, &compare));
+        D3D11_QUERY_DESC q{D3D11_QUERY_OCCLUSION_PREDICATE, 0};
+        CHECK(dev->CreatePredicate(&q, &query));
         temp.create(dev, W, H, D3D11_BIND_UNORDERED_ACCESS);
         soft.create(dev, W, H, D3D11_BIND_UNORDERED_ACCESS);
         CHECK(dev->CreateVertexShader(g_Vertex, sizeof g_Vertex, nullptr, &vertex));
@@ -370,22 +515,22 @@ struct Renderer
     }
     ~Renderer()
     {
+        if (frames)
+        {
+            wchar_t message[256];
+            swprintf_s(message,
+                       L"NativeGlass %dx%d Present1=%u partial=%u unchanged=%u cached=%u mean=%.3fms peak=%.3fms\n", W,
+                       H, frames, partial, duplicates, recrops, totalMs / frames, peakMs);
+            OutputDebugStringW(message);
+        }
         target->SetRoot(nullptr);
         composition->Commit();
         ctx->ClearState();
         ctx->Flush();
     }
-    void render(HWND h, float *values, bool animate)
+
+    void bind()
     {
-        RECT r{};
-        GetWindowRect(h, &r);
-        auto bounds = desktop->output.DesktopCoordinates;
-        int x = r.left - bounds.left, y = r.top - bounds.top;
-        if (!desktop->snapshot || x < 0 || y < 0 || r.right > bounds.right || r.bottom > bounds.bottom)
-            return;
-        bool changed = generation != desktop->generation || x != last.x || y != last.y;
-        if (!changed && !animate)
-            return;
         D3D11_VIEWPORT vp{0, 0, float(W), float(H), 0, 1};
         ctx->RSSetViewports(1, &vp);
         ctx->RSSetState(raster.Get());
@@ -396,20 +541,211 @@ struct Renderer
         ctx->PSSetSamplers(0, 1, sampler.GetAddressOf());
         ctx->CSSetConstantBuffers(0, 1, params.GetAddressOf());
         ctx->PSSetConstantBuffers(0, 1, params.GetAddressOf());
-
-        if (changed)
+    }
+    RECT expand(RECT r, int x, int y)
+    {
+        InflateRect(&r, x, y);
+        IntersectRect(&r, &r, &full);
+        return r;
+    }
+    void present(RECT delta)
+    {
+        RECT region{};
+        if (IsRectEmpty(&delta) && !animate)
+            return;
+        bind();
+        if (!IsRectEmpty(&delta))
         {
-            D3D11_BOX box{UINT(x), UINT(y), 0, UINT(x + W), UINT(y + H), 1};
-            ctx->CopySubresourceRegion(current.texture.Get(), 0, 0, 0, 0, desktop->snapshot.Get(), 0, &box);
-            filter(current, temp, full, true);
-            filter(temp, soft, full, false);
-            generation = desktop->generation;
-            last = {x, y};
+            RECT horizontal = expand(delta, 6, 0);
+            RECT vertical = expand(horizontal, 0, 6);
+            filter(current, temp, horizontal, true);
+            filter(temp, soft, vertical, false);
+            region = expand(vertical, 25, 25);
+            // All glyphs share the seven luminance samples in Composite.hlsl.
+            for (int i = -3; i <= 3; i++)
+            {
+                LONG x = LONG(floor(values[8] + i * .23f * values[10] - .5f));
+                LONG y = LONG(floor(values[9] - .5f));
+                RECT sample{x, y, x + 2, y + 2}, hit{};
+                if (IntersectRect(&hit, &sample, &vertical))
+                {
+                    RECT glyph{LONG(floor(values[8] - values[10])), LONG(floor(values[9] - values[11])),
+                               LONG(ceil(values[8] + values[10])), LONG(ceil(values[9] + values[11]))};
+                    glyph = expand(glyph, 1, 1);
+                    UnionRect(&region, &region, &glyph);
+                    break;
+                }
+            }
+            D3D11_BOX box{UINT(delta.left), UINT(delta.top), 0, UINT(delta.right), UINT(delta.bottom), 1};
+            ctx->CopySubresourceRegion(previous.texture.Get(), 0, box.left, box.top, 0, current.texture.Get(), 0, &box);
         }
+        // Include both silhouettes to clear the old shadow during motion.
+        RECT shape{LONG(floor(values[8] - values[10])), LONG(floor(values[9] - values[11])),
+                   LONG(ceil(values[8] + values[10])), LONG(ceil(values[9] + values[11]))};
+        shape = expand(shape, 7, 7);
+        if (animate)
+        {
+            UnionRect(&region, &region, &shape);
+            UnionRect(&region, &region, &lastShape);
+        }
+        lastShape = shape;
         ctx->UpdateSubresource(params.Get(), 0, nullptr, values, 0, 0);
-        draw(full, glass.Get(), soft);
-        CHECK(chain->Present(0, 0));
+        draw(region, glass.Get(), soft);
+        DXGI_PRESENT_PARAMETERS p{1, &region};
+        CHECK(chain->Present1(0, 0, &p));
         ++frames;
+        partial += !EqualRect(&region, &full);
+        double elapsed = (seconds() - start) * 1000;
+        totalMs += elapsed;
+        peakMs = std::max(peakMs, elapsed);
+        animate = false;
+        valid = true;
+    }
+    static bool contains(RECT outer, RECT inner)
+    {
+        return outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right &&
+               outer.bottom >= inner.bottom;
+    }
+
+    void crop(ID3D11Texture2D *source, RECT local, RECT delta)
+    {
+        D3D11_BOX box{UINT(local.left + delta.left),  UINT(local.top + delta.top),    0,
+                      UINT(local.left + delta.right), UINT(local.top + delta.bottom), 1};
+        ctx->CopySubresourceRegion(current.texture.Get(), 0, delta.left, delta.top, 0, source, 0, &box);
+    }
+
+    void updateTile(ID3D11Texture2D *source, RECT bounds)
+    {
+        const LONG width = std::min<LONG>(W + 512, bounds.right);
+        const LONG height = std::min<LONG>(H + 512, bounds.bottom);
+        if (!tile)
+        {
+            D3D11_TEXTURE2D_DESC d{UINT(width), UINT(height),       1, 1, DXGI_FORMAT_B8G8R8A8_UNORM,
+                                   {1, 0},      D3D11_USAGE_DEFAULT};
+            CHECK(dev->CreateTexture2D(&d, nullptr, &tile));
+        }
+        RECT delta{};
+        if (!contains(cached, area))
+        {
+            LONG x = std::clamp(area.left - 256, 0L, bounds.right - width);
+            LONG y = std::clamp(area.top - 256, 0L, bounds.bottom - height);
+            cached = {x, y, x + width, y + height};
+            delta = {0, 0, width, height};
+        }
+        else
+            delta = desktop->damage(cached);
+        if (IsRectEmpty(&delta))
+            return;
+        D3D11_BOX box{UINT(cached.left + delta.left),  UINT(cached.top + delta.top),    0,
+                      UINT(cached.left + delta.right), UINT(cached.top + delta.bottom), 1};
+        ctx->CopySubresourceRegion(tile.Get(), 0, delta.left, delta.top, 0, source, 0, &box);
+    }
+
+    bool prepare(HWND h, bool drag)
+    {
+        RECT screen{};
+        if (!GetWindowRect(h, &screen))
+            return false;
+        RECT local = screen;
+        auto bounds = desktop->output.DesktopCoordinates;
+        OffsetRect(&local, -bounds.left, -bounds.top);
+        moved = !EqualRect(&origin, &local);
+        if (seconds() >= check || (paused && moved))
+        {
+            bool hidden = covered(h, screen) || !contains(bounds, screen);
+            check = seconds() + .15;
+            if (hidden || paused)
+            {
+                valid = waiting = false;
+                cached = {};
+                lastFrame = seconds();
+            }
+            paused = hidden;
+        }
+        if (paused || !contains(bounds, screen))
+            return false;
+        area = local;
+        dragging = drag;
+        if (!drag && !moved)
+            cached = {};
+        if (moved && waiting)
+        {
+            // current may already contain unconfirmed pixels at the old position.
+            valid = waiting = false;
+        }
+        return true;
+    }
+    void cropFrame(ID3D11Texture2D *texture)
+    {
+        changed = {};
+        if (texture)
+        {
+            lastFrame = seconds();
+            changed = (!valid || moved) ? full : desktop->damage(area);
+            if (dragging || (moved && valid))
+            {
+                auto bounds = desktop->output.DesktopCoordinates;
+                OffsetRect(&bounds, -bounds.left, -bounds.top);
+                updateTile(texture, bounds);
+            }
+            if (!IsRectEmpty(&changed))
+                crop(texture, area, changed);
+        }
+        else if (moved && tile && contains(cached, area))
+        {
+            RECT local = area;
+            OffsetRect(&local, -cached.left, -cached.top);
+            crop(tile.Get(), local, full);
+            ++recrops;
+            changed = full;
+        }
+        else if ((moved || !valid) && seconds() - lastFrame > 1)
+            CHECK(DXGI_ERROR_ACCESS_LOST);
+    }
+    bool resolve()
+    {
+        if (!waiting)
+            return true;
+        BOOL different = FALSE;
+        auto hr = ctx->GetData(query.Get(), &different, sizeof different, D3D11_ASYNC_GETDATA_DONOTFLUSH);
+        if (hr == S_FALSE)
+            return false;
+        CHECK(hr);
+        waiting = false;
+        if (!different)
+            ++duplicates;
+        present(different ? pending : RECT{});
+        return true;
+    }
+    void finish()
+    {
+        start = desktop->acquired;
+        if (IsRectEmpty(&changed))
+        {
+            if (valid && !moved)
+                present({});
+            return;
+        }
+        origin = area;
+        if (!valid || moved)
+        {
+            present(full);
+            return;
+        }
+        pending = changed;
+        bind();
+        ctx->Begin(query.Get());
+        draw(changed, compare.Get(), previous);
+        ctx->End(query.Get());
+        ctx->Flush();
+        waiting = true;
+        double end = seconds() + .00025;
+        while (!resolve())
+        {
+            if (seconds() >= end)
+                break;
+            SwitchToThread();
+        }
     }
     void filter(Image &src, Image &dst, RECT r, bool horizontal)
     {
@@ -460,7 +796,7 @@ struct Surface
     GlassCallback callback{};
     ButtonMotion motion;
     Spring open;
-    double last = 0, retry = 0, deadline = 0;
+    double last = 0, retry = 0, deadline = 0, delay = .25, nextPanel = 0;
     float scale = 1, textWidth = 0, userScale = 1;
     int width = 0, height = 0;
     std::wstring text;
@@ -528,6 +864,7 @@ struct Surface
         auto d = getDesktop(monitor);
         renderer = std::make_unique<Renderer>(hwnd, d, width, height);
         renderer->makeLabel(*fonts, !panel, enabled, scale, text, textWidth);
+        motion.interval = d->interval;
         last = seconds();
         deadline = last + 2;
         retry = 0;
@@ -537,49 +874,19 @@ struct Surface
     {
         if (!SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE))
             CHECK(HRESULT_FROM_WIN32(GetLastError()));
-        if (!SetTimer(hwnd, 1, 15, nullptr) || (!panel && !SetTimer(hwnd, 2, 3000, nullptr)))
+        if (!SetTimer(hwnd, 1, 150, nullptr) || (!panel && !SetTimer(hwnd, 2, 3000, nullptr)))
             CHECK(E_FAIL);
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        PostMessage(hwnd, frameReady, 0, 0);
         top();
     }
-    void tick()
+
+    void tick();
+    void advance(double now)
     {
-        double now = seconds();
-        if (closing && (now - last > .6 || now > deadline))
-        {
-            PostMessage(hwnd, WM_CLOSE, 0, 0);
-            return;
-        }
-        if (now < retry)
-            return;
-        if (!renderer || renderer->desktop->lost)
-        {
-            renderer.reset();
-            attach(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
-        }
-        auto d = renderer->desktop;
-        try
-        {
-            d->update();
-        }
-        catch (...)
-        {
-            d->lost = true;
-            d->dup.Reset();
-            throw;
-        }
-        if (!d->snapshot)
-        {
-            if (now > deadline)
-            {
-                d->lost = true;
-                d->dup.Reset();
-                CHECK(E_FAIL);
-            }
-            last = now;
-            return;
-        }
         motion.step();
+        if (panel && now < nextPanel && !motion.dirty)
+            return;
         float dt = float(std::min(now - last, .05));
         last = now;
         float x = motion.dx.x, y = motion.dy.x;
@@ -588,6 +895,8 @@ struct Surface
         bool dirty = motion.dirty;
         if (panel)
         {
+            if (nextPanel <= now)
+                nextPanel += motion.interval * (1 + floor((now - nextPanel) / motion.interval));
             dirty |= open.advance(closing ? 0.f : 1.f, closing ? 24.f : 19.f, .56f, dt);
             if (closing && open.x <= 0)
             {
@@ -616,7 +925,8 @@ struct Surface
                        lift,
                        body,
                        motion.light.x};
-        renderer->render(hwnd, v, dirty);
+        std::copy_n(v, 56, renderer->values);
+        renderer->animate |= dirty;
         motion.dirty = false;
     }
     UINT touchId = 0;
@@ -648,20 +958,21 @@ struct Surface
             return 0;
         case WM_POINTERDOWN:
         case WM_POINTERUPDATE:
-        case WM_POINTERUP:
-        {
+        case WM_POINTERUP: {
             const UINT id = GET_POINTERID_WPARAM(wp);
             POINTER_INPUT_TYPE type{};
             if (panel || !GetPointerType(id, &type) || type != PT_TOUCH)
                 return DefWindowProc(hwnd, msg, wp, lp);
             if (IS_POINTER_CANCELED_WPARAM(wp))
             {
-                if (touchId == id) cancel();
+                if (touchId == id)
+                    cancel();
                 return 0;
             }
             if (msg == WM_POINTERDOWN)
             {
-                if (!enabled || motion.down || !IS_POINTER_PRIMARY_WPARAM(wp)) return 0;
+                if (!enabled || motion.down || !IS_POINTER_PRIMARY_WPARAM(wp))
+                    return 0;
                 touchId = id;
                 anchor = p;
                 ScreenToClient(hwnd, &anchor);
@@ -671,19 +982,22 @@ struct Surface
                 SetTimer(hwnd, 3, 1200, nullptr);
                 return 0;
             }
-            if (touchId != id) return 0;
+            if (touchId != id)
+                return 0;
             ScreenToClient(hwnd, &p);
             msg = msg == WM_POINTERUP ? WM_LBUTTONUP : WM_MOUSEMOVE;
             break;
         }
         case WM_POINTERCAPTURECHANGED:
-            if (touchId && touchId == GET_POINTERID_WPARAM(wp)) cancel();
+            if (touchId && touchId == GET_POINTERID_WPARAM(wp))
+                cancel();
             return 0;
         case WM_LBUTTONDOWN:
         case WM_LBUTTONUP:
         case WM_MOUSEMOVE:
             // Ignore compatibility mouse events synthesized for a touch contact.
-            if (touchId || (GetMessageExtraInfo() & 0xffffff80) == 0xff515780) return 0;
+            if (touchId || (GetMessageExtraInfo() & 0xffffff80) == 0xff515780)
+                return 0;
             break;
         default:
             break;
@@ -739,14 +1053,20 @@ struct Surface
             }
             return 0;
         case WM_CAPTURECHANGED:
-            if (touchId) return 0;
+            if (touchId)
+                return 0;
             [[fallthrough]];
         case WM_CANCELMODE:
             cancel();
             return 0;
+        case frameReady:
+            tick();
+            return 0;
         case WM_TIMER:
             if (wp == 1)
+            {
                 tick();
+            }
             if (wp == 2)
                 top();
             if (wp == 3 && enabled && motion.down && !drag && !held && callback)
@@ -765,6 +1085,124 @@ struct Surface
         return DefWindowProc(hwnd, msg, wp, lp);
     }
 };
+
+void Surface::tick()
+{
+    double now = seconds();
+    if (closing && (now - last > .6 || now > deadline))
+    {
+        PostMessage(hwnd, WM_CLOSE, 0, 0);
+        return;
+    }
+    if (now < retry)
+        return;
+    auto monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    if (renderer && renderer->desktop->output.Monitor != monitor)
+    {
+        RECT rect{};
+        GetWindowRect(hwnd, &rect);
+        place({rect.left, rect.top});
+    }
+    if (!renderer || renderer->desktop->lost)
+    {
+        renderer.reset();
+        attach(monitor);
+    }
+    auto d = renderer->desktop;
+    if (d->busy && !d->ready)
+        return;
+    if (d->busy && d->wakeOnly)
+    {
+        d->busy = false;
+        d->ready = false;
+    }
+    try
+    {
+        Renderer *active[2]{};
+        int count = 0;
+        UINT wait = 7;
+        bool blocked = false, pace = false;
+        for (auto s : {mini.get(), shower.get()})
+        {
+            if (!s || !s->renderer || s->renderer->desktop != d)
+                continue;
+            auto &r = *s->renderer;
+            if (!r.prepare(s->hwnd, s->drag))
+            {
+                if (s->closing)
+                    PostMessage(s->hwnd, WM_CLOSE, 0, 0);
+                continue;
+            }
+            s->advance(now);
+            if (!r.resolve())
+            {
+                blocked = true;
+                if (r.animate && r.valid)
+                    r.present({});
+            }
+            if (r.valid)
+                s->delay = .25;
+            pace |= r.dragging || !r.valid;
+            if (r.moved || r.dragging || r.animate)
+                wait = 0;
+            else if (s->motion.active || (s->panel && (s->open.v != 0 || s->closing)))
+            {
+                double next = s->panel ? s->nextPanel : s->motion.next;
+                wait = std::min(wait, UINT(std::clamp(ceil((next - now) * 1000.), 0., 7.)));
+            }
+            active[count++] = &r;
+        }
+        // A pending comparison owns current until its result is consumed.
+        if (blocked)
+        {
+            d->schedule(hwnd, 0, true, true);
+            return;
+        }
+        if (d->busy)
+        {
+            ComPtr<ID3D11Texture2D> texture;
+            bool acquired = d->status != DXGI_ERROR_WAIT_TIMEOUT;
+            if (acquired)
+            {
+                CHECK(d->status);
+                d->metadata();
+                CHECK(d->resource.As(&texture));
+            }
+            for (int i = 0; i < count; i++)
+                active[i]->cropFrame(texture.Get());
+            d->ready = false;
+            d->busy = false;
+            d->resource.Reset();
+            if (acquired)
+                CHECK(d->dup->ReleaseFrame());
+            for (int i = 0; i < count; i++)
+            {
+                active[i]->finish();
+                blocked |= active[i]->waiting;
+            }
+        }
+        if (!count)
+            return;
+        if (blocked)
+            d->schedule(hwnd, 0, true, true);
+        else
+            d->schedule(hwnd, wait, pace);
+    }
+    catch (...)
+    {
+        d->lost = true;
+        d->shutdown();
+        for (auto s : {mini.get(), shower.get()})
+        {
+            if (!s || !s->renderer || s->renderer->desktop != d)
+                continue;
+            s->renderer.reset();
+            s->retry = now + s->delay;
+            s->delay = std::min(5., s->delay * 2);
+        }
+        throw;
+    }
+}
 std::shared_ptr<Desktop> getDesktop(HMONITOR monitor)
 {
     for (auto s : {mini.get(), shower.get()})
@@ -797,7 +1235,11 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     catch (...)
     {
         s->renderer.reset();
-        s->retry = seconds() + .5;
+        if (s->retry <= seconds())
+        {
+            s->retry = seconds() + s->delay;
+            s->delay = std::min(5., s->delay * 2);
+        }
         if (s->closing)
             PostMessage(h, WM_CLOSE, 0, 0);
         return 0;
@@ -834,6 +1276,8 @@ HRESULT GlassMini(double x, double y, double scale, int enabled, GlassCallback c
     return invoke([&] {
         if (mini && mini->renderer && mini->userScale == float(scale))
         {
+            if (mini->enabled == (enabled != 0))
+                return;
             mini->enabled = enabled != 0;
             if (!enabled)
                 mini->cancel();
