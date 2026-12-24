@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <UrlHandlerRoot>$(MSBuildThisFileDirectory)</UrlHandlerRoot>
+    <UsePrebuiltUrlHandler Condition="'$(UsePrebuiltUrlHandler)' == '' and ('$(SolutionName)' == 'IslandCaller.Managed' or '$(UsePrebuiltNativeGlass)' == 'true')">true</UsePrebuiltUrlHandler>
+    <UrlHandlerBinary Condition="'$(UsePrebuiltUrlHandler)' == 'true'">$(UrlHandlerRoot)prebuilt\win-x64\IslandCaller.UrlHandler.exe</UrlHandlerBinary>
+    <UrlHandlerBinary Condition="'$(UsePrebuiltUrlHandler)' != 'true'">$(UrlHandlerRoot)bin\x64\$(Configuration)\IslandCaller.UrlHandler.exe</UrlHandlerBinary>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(UrlHandlerBinary)"
+          Condition="'$(OS)' == 'Windows_NT'" Link="IslandCaller.UrlHandler.exe"
+          Visible="false" CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+  <Target Name="CheckPrebuiltUrlHandler" BeforeTargets="PrepareForBuild" Condition="'$(UsePrebuiltUrlHandler)' == 'true'">
+    <Error Condition="!Exists('$(UrlHandlerBinary)')" Text="Missing prebuilt UrlHandler EXE at $(UrlHandlerBinary)" />
+    <Message Importance="High" Text="Using prebuilt UrlHandler: $(UrlHandlerBinary)" />
+  </Target>
+  <Import Project="BuildNative.targets" />
+  <Target Name="BuildStandaloneUrlHandler" BeforeTargets="PrepareForBuild" DependsOnTargets="BuildUrlHandler"
+          Condition="'$(BuildingSolutionFile)' != 'true' and '$(BuildingInsideVisualStudio)' != 'true'" />
+</Project>

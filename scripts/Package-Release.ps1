@@ -10,25 +10,22 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+if ($env:OS -ne 'Windows_NT') { throw 'Packaging requires Windows and the MSVC x64 toolchain.' }
 $repositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $repositoryRoot 'artifacts\release'
 }
 
+$OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $releaseDirectory = Join-Path $OutputDirectory $Version
 $pluginDirectory = Join-Path $releaseDirectory 'plugin'
 $cipxPath = Join-Path $releaseDirectory 'IslandCaller.Plugin2.cipx'
 $releaseNoteSource = Join-Path $repositoryRoot "docs\CHANGELOG\$Version.md"
 $releaseNotePath = Join-Path $releaseDirectory 'release-notes.md'
 $projectPath = Join-Path $repositoryRoot 'IslandCaller.Plugin2\IslandCaller.Plugin2.csproj'
-$urlHandlerProjectPath = Join-Path $repositoryRoot 'IslandCaller.UrlHandler\IslandCaller.UrlHandler.csproj'
-$urlHandlerPublishDirectory = Join-Path $releaseDirectory 'urlhandler-publish'
 
 [xml]$projectDefinition = Get-Content -LiteralPath $projectPath
-$targetFramework = [string]($projectDefinition.Project.PropertyGroup |
-    ForEach-Object { $_.TargetFramework } |
-    Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-    Select-Object -First 1)
+$targetFramework = $projectDefinition.SelectSingleNode('/Project/PropertyGroup/TargetFramework').InnerText
 if ([string]::IsNullOrWhiteSpace($targetFramework)) {
     throw "No TargetFramework was found in $projectPath"
 }
@@ -41,29 +38,12 @@ New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
 
 Push-Location $repositoryRoot
 try {
-    $vswherePath = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-    if (-not (Test-Path -LiteralPath $vswherePath -PathType Leaf)) {
-        throw 'NativeAOT requires Visual Studio 2022 or later with the Desktop development with C++ workload.'
-    }
-    $visualStudioInstallation = & $vswherePath -latest -products '*' `
-        -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($visualStudioInstallation)) {
-        throw 'NativeAOT requires the Visual Studio C++ x64/x86 build tools. Install the Desktop development with C++ workload.'
-    }
-
     dotnet restore 'IslandCaller.Plugin2\IslandCaller.Plugin2.csproj'
     if ($LASTEXITCODE -ne 0) { throw 'Failed to restore IslandCaller.Plugin2.' }
 
     dotnet build 'IslandCaller.Plugin2\IslandCaller.Plugin2.csproj' --configuration Release --no-restore --nologo `
-        '-p:EnableWindowsTargeting=true' "-p:Version=$Version"
+        '-p:UsePrebuiltNativeGlass=false' '-p:UsePrebuiltUrlHandler=false' "-p:Version=$Version"
     if ($LASTEXITCODE -ne 0) { throw 'Failed to build IslandCaller.Plugin2.' }
-
-    dotnet restore $urlHandlerProjectPath --runtime win-x64
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to restore IslandCaller.UrlHandler for win-x64.' }
-
-    dotnet publish $urlHandlerProjectPath --configuration Release --runtime win-x64 --self-contained true `
-        --no-restore --nologo "-p:PublishAot=true" "-p:Version=$Version" --output $urlHandlerPublishDirectory
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to publish IslandCaller.UrlHandler for win-x64.' }
 
     $pluginBuildDirectory = Join-Path $repositoryRoot "IslandCaller.Plugin2\bin\Release\$targetFramework"
     if (-not (Test-Path -LiteralPath $pluginBuildDirectory -PathType Container)) {
@@ -76,14 +56,7 @@ try {
     }
     Copy-Item -LiteralPath $pluginBuildFiles.FullName -Destination $pluginDirectory
 
-    $urlHandlerExecutable = Join-Path $urlHandlerPublishDirectory 'IslandCaller.UrlHandler.exe'
-    if (-not (Test-Path -LiteralPath $urlHandlerExecutable -PathType Leaf)) {
-        throw "AOT-published UrlHandler executable not found: $urlHandlerExecutable"
-    }
-    if ((Get-Item -LiteralPath $urlHandlerExecutable).Length -eq 0) {
-        throw "AOT-published UrlHandler executable is empty: $urlHandlerExecutable"
-    }
-    Copy-Item -LiteralPath $urlHandlerExecutable -Destination $pluginDirectory
+    & "$PSScriptRoot\Build-UrlHandler.ps1" -VerifyOnly
 }
 finally {
     Pop-Location
@@ -114,8 +87,14 @@ Move-Item -LiteralPath $zipPath -Destination $cipxPath
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $cipxArchive = [System.IO.Compression.ZipFile]::OpenRead($cipxPath)
 try {
-    if (-not ($cipxArchive.Entries.FullName -contains 'IslandCaller.UrlHandler.exe')) {
-        throw 'IslandCaller.UrlHandler.exe is missing from the cipx archive root.'
+    foreach ($name in 'IslandCaller.Plugin2.dll', 'IslandCaller.UrlHandler.exe', 'IslandCaller.NativeGlass.dll', 'manifest.yml') {
+        $entry = $cipxArchive.GetEntry($name)
+        if (!$entry -or $entry.Length -eq 0) {
+            throw "Missing or empty file at the CIPX root: $name"
+        }
+    }
+    if ($cipxArchive.Entries.FullName -match '\.pdb$') {
+        throw 'Debug symbols must not be included in the CIPX.'
     }
 }
 finally {

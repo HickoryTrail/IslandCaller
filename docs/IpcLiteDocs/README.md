@@ -15,7 +15,7 @@ islandcaller://call?count=3&gender=female
 - `gender`：`all`、`male` 或 `female`。
 - URL Handler 固定发送 `clientName = "IslandCaller.UrlHandler"`、`notify = true`。
 
-如果处理程序 EXE 不在插件程序集目录中，插件会记录警告并跳过协议注册。发布或部署时需要将 AOT 发布生成的 EXE 放到该目录。
+如果处理程序 EXE 不在插件程序集目录中，插件会记录警告并跳过协议注册。URL Handler 使用 C++ 和 MSVC 静态运行库（Release /MT），目标平台为 Windows x64。在安装了 Visual Studio「使用 C++ 的桌面开发」工作负载的构建机上，从仓库根目录运行 `./scripts/Build-UrlHandler.ps1`，将 `artifacts/urlhandler/IslandCaller.UrlHandler.exe` 放到该目录。
 
 ## 命名管道接口
 

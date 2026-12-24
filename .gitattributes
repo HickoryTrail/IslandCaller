@@ -6,3 +6,4 @@
 *.gif -text
 *.bmp -text
 *.webp -text
+IslandCaller.GlassTest/Fonts/*.ttf filter=lfs diff=lfs merge=lfs -text

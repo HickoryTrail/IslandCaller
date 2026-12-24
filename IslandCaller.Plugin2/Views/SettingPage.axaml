@@ -22,9 +22,16 @@
             IsEnabled="True"
             IsOpen="True"
             IsVisible="True"
-            IsClosable="False"
+            IsClosable="True"
+            Severity="Informational"
+            Message="📢高性能 LiquidGlass 效果现已上线！欢迎体验！"/>
+            <fa:FAInfoBar
+            IsEnabled="True"
+            IsOpen="True"
+            IsVisible="True"
+            IsClosable="True"
             Severity="Warning"
-            Message="LiquidGlass 效果目前仅供个人测试使用，存在严重的内存泄漏和 use-after-free 问题，会导致 ClassIsland 崩溃或 Windows BSOD，严禁在教学或生产环境下使用！"/>
+            Message="旧版classisland:// url 已经移除，请使用新版islandcaller:// "/>
         <!-- 基本设置 -->
         <ci:IconText Glyph="&#xEF27;" Text="基本设置" Margin="0,0,0,4"/>
         <!-- 下课禁用 -->
@@ -91,8 +98,8 @@
         </fa:FASettingsExpander>
         <fa:FASettingsExpander
         IconSource="{ci:FluentIconSource &#xE7C3;}"
-        Header="悬浮窗主题"
-        Description="选择悬浮窗的 Fluent 或 LiquidGlass 外观 (悬浮窗和展示窗口只有一个能为LiquidGlass)">
+        Header="Mini 悬浮窗主题" IsEnabled="{Binding IsMini}"
+        Description="仅 Mini 支持 LiquidGlass，完整和紧凑布局使用 Fluent">
             <fa:FASettingsExpander.Footer>
                 <ComboBox SelectedIndex="{Binding HoverTheme, Mode=TwoWay}" Width="180">
                     <ComboBoxItem Content="Fluent"/>
@@ -120,7 +127,7 @@
         <fa:FASettingsExpander
         IconSource="{ci:FluentIconSource &#xE7C3;}"
         Header="点名展示主题"
-        Description="选择 IslandCaller 展示窗口的 Fluent 或 LiquidGlass 外观 (悬浮窗和展示窗口只有一个能为LiquidGlass)">
+        Description="选择 IslandCaller 展示窗口的 Fluent 或 LiquidGlass 外观">
             <fa:FASettingsExpander.Footer>
                 <ComboBox SelectedIndex="{Binding ShowerTheme, Mode=TwoWay}" Width="180">
                     <ComboBoxItem Content="Fluent"/>

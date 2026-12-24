@@ -1,92 +1,60 @@
-using Avalonia;
-using Avalonia.Markup.Xaml.Styling;
-using IslandCaller.Models;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
-using MorerialsAvalonia;
+using System.Runtime.InteropServices;
 
 namespace IslandCaller.Services;
 
-/// <summary>
-/// Prepares the GPU material pipeline once and prevents unavailable themes from being selected.
-/// </summary>
-internal sealed class LiquidGlassRuntime(ILogger<LiquidGlassRuntime> logger)
+internal sealed class LiquidGlassRuntime(ILogger<LiquidGlassRuntime> logger) : IDisposable
 {
-    private static readonly Uri MaterialThemeUri = new("avares://MorerialsAvalonia/Themes/Generic.axaml");
-    private static bool _materialThemeRegistered;
-    private readonly ILogger<LiquidGlassRuntime> _logger = logger;
-
     public bool IsReady { get; private set; }
 
     public async Task PrewarmAsync()
     {
         try
         {
-            RegisterMaterialTheme();
-            var result = await MaterialShaderCompiler.EnsureCompiledAsync();
+            await Task.Run(() =>
+            {
+                var icons = CacheFont("ClassIsland.Core", "FluentSystemIcons-Resizable.ttf");
+                var bold = CacheFont("ClassIsland", "HarmonyOS_Sans_SC_Bold.ttf");
+                Marshal.ThrowExceptionForHR(NativeGlass.GlassFonts(icons, bold));
+            });
             IsReady = true;
-            _logger.LogInformation(
-                "LiquidGlass 着色器已就绪：编译 {Compiled}，复用 {Reused}，缓存 {CacheDirectory}",
-                result.CompiledShaderCount,
-                result.ReusedShaderCount,
-                result.CacheDirectory);
         }
-        catch (Exception exception)
+        catch (Exception ex)
         {
-            IsReady = false;
-            _logger.LogError(exception, "LiquidGlass 着色器预热失败，已回退至 Fluent 主题。");
-            RevertUnavailableThemes();
+            logger.LogError(ex, "原生玻璃字体预热失败，本次使用 Fluent。");
         }
     }
 
-    public bool CanUseHoverTheme()
+    private static string CacheFont(string assembly, string file)
     {
-        if (Settings.Instance.Hover.HoverTheme != 1 || IsReady)
-        {
-            return Settings.Instance.Hover.HoverTheme == 1;
-        }
+        var uri = new Uri($"avares://{assembly}/Assets/Fonts/{file}");
+        var version = AssetLoader.GetAssembly(uri)!.ManifestModule.ModuleVersionId.ToString("N");
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "IslandCaller", "Fonts", version);
+        var path = Path.Combine(directory, file);
+        if (File.Exists(path)) return path;
 
-        RevertUnavailableThemes();
-        return false;
+        Directory.CreateDirectory(directory);
+        var temp = Path.Combine(directory, Path.GetRandomFileName());
+        try
+        {
+            using (var source = AssetLoader.Open(uri))
+            using (var output = File.Create(temp))
+                source.CopyTo(output, 32768);
+            try { File.Move(temp, path); }
+            catch (IOException) when (File.Exists(path)) { }
+            return path;
+        }
+        finally { File.Delete(temp); }
     }
 
-    public bool CanUseShowerTheme()
+    public void Dispose()
     {
-        if (Settings.Instance.Call.ShowerTheme != 1 || IsReady)
-        {
-            return Settings.Instance.Call.ShowerTheme == 1;
-        }
-
-        RevertUnavailableThemes();
-        return false;
-    }
-
-    private static void RevertUnavailableThemes()
-    {
-        if (Settings.Instance.Hover.HoverTheme == 1)
-        {
-            Settings.Instance.Hover.HoverTheme = 0;
-        }
-
-        if (Settings.Instance.Call.ShowerTheme == 1)
-        {
-            Settings.Instance.Call.ShowerTheme = 0;
-        }
-    }
-
-    private void RegisterMaterialTheme()
-    {
-        if (_materialThemeRegistered)
-        {
-            return;
-        }
-
-        var application = Application.Current
-            ?? throw new InvalidOperationException("Avalonia 应用尚未初始化，无法加载 LiquidGlass 样式。");
-        application.Styles.Add(new StyleInclude(MaterialThemeUri)
-        {
-            Source = MaterialThemeUri
-        });
-        _materialThemeRegistered = true;
-        _logger.LogInformation("已在应用级加载 MorerialsAvalonia 默认模板。");
+        if (!IsReady) return;
+        IsReady = false;
+        if (Dispatcher.UIThread.CheckAccess()) NativeGlass.GlassShutdown();
+        else Dispatcher.UIThread.Post(NativeGlass.GlassShutdown);
     }
 }

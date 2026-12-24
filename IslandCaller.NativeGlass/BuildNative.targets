@@ -1,0 +1,11 @@
+<Project>
+  <Target Name="BuildNativeGlass"
+          Condition="'$(UsePrebuiltNativeGlass)' != 'true' and '$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="&quot;$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe&quot; -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find MSBuild\Current\Bin\MSBuild.exe"
+          ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GlassMSBuild" />
+    </Exec>
+    <Error Condition="'$(GlassMSBuild)' == ''" Text="Install Visual Studio Desktop development with C++ and Windows SDK." />
+    <Exec Command="&quot;$(GlassMSBuild)&quot; &quot;$(MSBuildThisFileDirectory)IslandCaller.NativeGlass.vcxproj&quot; /p:Platform=x64 /p:Configuration=$(Configuration) /v:minimal /nologo" />
+  </Target>
+</Project>

@@ -14,7 +14,6 @@
     <PropertyGroup>
         <ClassIslandPluginSdkVersion>2.1.1.1</ClassIslandPluginSdkVersion>
         <WindowsSdkNetVersion>10.0.26100.87</WindowsSdkNetVersion>
-        <!-- Use the SDK projection version required by MorerialsAvalonia while keeping 19041 as the OS floor. -->
         <WindowsSdkPackageVersion>$(WindowsSdkNetVersion)</WindowsSdkPackageVersion>
     </PropertyGroup>
 
@@ -28,7 +27,6 @@
             <ExcludeAssets>runtime; native</ExcludeAssets>
         </PackageReference>
         <PackageReference Include="SuperAutoIsland.Interface" Version="0.3.9.3-dev.4" GeneratePathProperty="true" />
-        <PackageReference Include="MorerialsAvalonia" Version="1.1.1" />
         <PackageReference Include="OmniTTS.Shared" Version="1.0.0" />
     </ItemGroup>
 
@@ -52,10 +50,12 @@
          closure instead of bundling host-owned assemblies. -->
     <Target Name="FilterDynamicLoadingDependencies" AfterTargets="ResolvePackageDependenciesForBuild">
         <ItemGroup>
-            <_PluginRuntimeDependency Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'MorerialsAvalonia.dll'&#xA;                       Or '%(Filename)%(Extension)' == 'OmniTTS.Shared.dll'&#xA;                       Or '%(Filename)%(Extension)' == 'Silk.NET.Core.dll'&#xA;                       Or '%(Filename)%(Extension)' == 'Silk.NET.Maths.dll'&#xA;                       Or '%(Filename)%(Extension)' == 'Silk.NET.DXGI.dll'&#xA;                       Or '%(Filename)%(Extension)' == 'Silk.NET.Direct3D.Compilers.dll'&#xA;                       Or '%(Filename)%(Extension)' == 'Silk.NET.Direct3D11.dll'&#xA;                       Or '%(Filename)%(Extension)' == 'SuperAutoIsland.Interface.dll'" />
+            <_PluginRuntimeDependency Include="@(ReferenceCopyLocalPaths)" Condition="'%(Filename)%(Extension)' == 'OmniTTS.Shared.dll' Or '%(Filename)%(Extension)' == 'SuperAutoIsland.Interface.dll'" />
             <_PluginRuntimeDependency Include="$(PkgSuperAutoIsland_Interface)\lib\net10.0\SuperAutoIsland.Interface.dll" />
             <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" />
             <ReferenceCopyLocalPaths Include="@(_PluginRuntimeDependency)" />
         </ItemGroup>
     </Target>
+    <Import Project="..\IslandCaller.NativeGlass\NativeGlass.targets" />
+    <Import Project="..\IslandCaller.UrlHandler\UrlHandler.targets" />
 </Project>
