@@ -18,7 +18,7 @@ namespace IslandCaller.Models
         public Version Version
         {
             get;
-        } = new Version(2, 1, 0, 4);
+        } = new Version(2, 2, 0, 0);
 
         public bool BreakDisable
         {
