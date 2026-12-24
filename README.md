@@ -74,7 +74,7 @@ IslandCaller 是基于 ClassIsland 2.0 插件 SDK开发的开源课堂点名插�
 ### 🪟 悬浮窗
 
 - **三种布局**：完整、紧凑、Mini；
-- **两种主题**：Fluent（亚克力模糊）与实验性 LiquidGlass（GPU 液态玻璃材质）；
+- **两种主题**：完整和紧凑布局使用 Fluent，Mini 可独立开启实验性 LiquidGlass；
 - **自由调整**：大小缩放、位置记忆、自动限制在屏幕范围内、超级置顶；
 - **触控友好**：鼠标与触控/手写笔均可拖动，点击即点名、拖动不误触。
 
@@ -200,7 +200,7 @@ islandcaller://call?count=3&gender=male
 
 - **LiquidGlass 主题导致异常？**
   
-  - LiquidGlass 为实验性主题，仅供开发测试，存在内存泄漏与崩溃风险，教学/生产环境请使用 Fluent 主题。
+  - LiquidGlass 为实验性主题，仅供开发测试，需要支持 DXGI 桌面复制的显卡，教学/生产环境请使用 Fluent 主题。
 
 - **我的数据保存在哪里？**
   
@@ -208,18 +208,7 @@ islandcaller://call?count=3&gender=male
 
 ## 开发与构建
 
-技术栈：.NET 10 / Avalonia UI / ClassIsland.PluginSdk / MorerialsAvalonia / OmniTTS.Shared
-
-```powershell
-# 还原依赖（非 Windows 环境需启用 Windows 目标）
-dotnet restore IslandCaller.slnx -p:EnableWindowsTargeting=true
-
-# 构建（Release）
-dotnet build IslandCaller.slnx --configuration Release --no-restore --nologo -p:EnableWindowsTargeting=true
-
-# 本地打包发布包（生成 .cipx、MD5 与发布说明）
-.\scripts\Package-Release.ps1 -Version x.x.x.x
-```
+[开发指南](docs/DEVELOPMENT.md)
 
 发布流程由 GitHub Actions 自动完成：推送 `x.x.x.x` 格式的四段版本号 tag 后，CI 会构建插件、生成 `IslandCaller.Plugin2.cipx` 及其 MD5，并以 [docs/CHANGELOG](docs/CHANGELOG) 中对应版本的更新日志作为发布说明创建 GitHub Release。
 
@@ -234,7 +223,7 @@ dotnet build IslandCaller.slnx --configuration Release --no-restore --nologo -p:
 本项目直接引用了以下开源库：
 
 - [ClassIsland.PluginSdk](https://github.com/HelloWRC/ClassIsland)
-- [MorerialsAvalonia](https://github.com/Morerials/MorerialsAvalonia)
+- [IslandCaller.NativeGlass](IslandCaller.NativeGlass)
 - [OmniTTS.Shared](https://github.com/ClassIsland/OmniTTS)
 
 ## 许可

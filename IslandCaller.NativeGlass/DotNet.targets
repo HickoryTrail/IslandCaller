@@ -1,0 +1,8 @@
+<Project>
+  <!-- dotnet MSBuild cannot import the Visual C++ toolchain. -->
+  <Target Name="Build" DependsOnTargets="BuildNativeGlass" />
+  <Target Name="Rebuild" DependsOnTargets="BuildNativeGlass" />
+  <Target Name="Clean" />
+  <Target Name="GetTargetPath" />
+  <Target Name="GetTargetFrameworks" />
+</Project>

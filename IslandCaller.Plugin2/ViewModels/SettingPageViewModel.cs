@@ -40,8 +40,14 @@ public class SettingPageViewModel : ReactiveObject
     public int HoverLayout
     {
         get;
-        set => this.RaiseAndSetIfChanged(ref field, Math.Clamp(value, 0, 2));
+        set
+        {
+            this.RaiseAndSetIfChanged(ref field, Math.Clamp(value, 0, 2));
+            this.RaisePropertyChanged(nameof(IsMini));
+        }
     }
+
+    public bool IsMini => HoverLayout == 2;
 
     public int HoverTheme
     {

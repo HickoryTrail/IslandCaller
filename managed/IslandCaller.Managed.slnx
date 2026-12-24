@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="../IslandCaller.Plugin2/IslandCaller.Plugin2.csproj" />
+  <Project Path="../IslandCaller.GlassTest/IslandCaller.GlassTest.csproj" />
+</Solution>

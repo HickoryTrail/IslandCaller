@@ -398,3 +398,4 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+!/IslandCaller.NativeGlass/prebuilt/win-x64/IslandCaller.NativeGlass.dll

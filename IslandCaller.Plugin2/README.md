@@ -52,23 +52,19 @@ IslandCaller 是一个基于 ClassIsland 2.0 插件 SDK 开发的课堂点名插
 - **展示渠道**（可多选）：
   - **ClassIsland 提醒**：使用 ClassIsland 的通知提醒展示结果（默认渠道）；
   - **IslandCaller 提醒**：使用插件自带的独立结果窗口展示结果；
-- **展示主题**：独立结果窗口可选择 Fluent 或 LiquidGlass 外观；设置页提示悬浮窗与展示窗口**只有一个**能使用 LiquidGlass；
+- **展示主题**：独立结果窗口可选择 Fluent 或 LiquidGlass 外观，可与 Mini 同时使用 LiquidGlass；
 - **自适应对比度**：Fluent 独立结果窗口会自动分析屏幕背景亮度，在深色/浅色背景下自动切换黑白色文字，保证清晰可读；
 - **TTS 语音播报**：提供方可选“无 / ClassIsland / OmniTTS”，并可设置播报前文本与播报后文本；播报内容为“播报前文本 + 点名结果 + 播报后文本”。选择 OmniTTS 需要 ClassIsland 已安装并启用 OmniTTS 插件，未检测到 OmniTTS 服务时提供方会自动回退为“无”。
 
 ### 悬浮窗
 
 - **三种布局**：完整、紧凑、Mini；
-- **两种主题**：Fluent 与 LiquidGlass（实验性 GPU 液态玻璃，见下方警告）；
+- **两种主题**：完整和紧凑布局使用 Fluent，Mini 还可选择 LiquidGlass；
 - **缩放系数**：0.5~2.0 可调，用于适配不同屏幕；
 - **位置记忆**：拖动后自动记忆位置，重启后按上次位置显示，并自动限制在屏幕范围内；
 - **超级置顶**：悬浮窗持续保持置顶且不抢焦点，不会被其他窗口遮挡；
 - **触控友好**：鼠标与触控/手写笔均可拖动，自动区分点击与拖动，拖动不误触；
 - **操作**：主按钮 = 快速点名 1 人，副按钮 = 打开自定义抽取窗口（Mini 布局无副按钮）。
-
-> **⚠警告**
-> 
-> **LiquidGlass 为实验性主题，仅供个人测试使用**，存在严重的内存泄漏和 use-after-free 问题，可能导致 ClassIsland 崩溃或 Windows BSOD，严禁在教学或生产环境下使用！
 
 ### 名单档案
 
@@ -147,7 +143,7 @@ IslandCaller 是一个基于 ClassIsland 2.0 插件 SDK 开发的课堂点名插
 - **导入后性别不正确？**
   - 请检查导入对话框中的男/女关键字是否与源文件中的写法完全一致。
 - **LiquidGlass 主题导致异常？**
-  - LiquidGlass 为实验性主题，存在内存泄漏与崩溃风险，教学/生产环境请使用 Fluent 主题。
+  - LiquidGlass 为实验性主题，需要支持 DXGI 桌面复制的显卡。
 - **我的数据保存在哪里？**
   - 名单与历史记录存放在 `%AppData%\IslandCaller`，设置保存在注册表 `HKCU\Software\IslandCaller`；换机迁移建议使用 `.iscdoc` 数据包导出/导入。
 
@@ -161,7 +157,7 @@ IslandCaller 是一个基于 ClassIsland 2.0 插件 SDK 开发的课堂点名插
 本项目使用了以下开源库：
 
 - ClassIsland.PluginSdk
-- MorerialsAvalonia
+- IslandCaller.NativeGlass
 - OmniTTS.Shared
 
 ## 许可

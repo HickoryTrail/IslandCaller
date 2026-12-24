@@ -4,6 +4,14 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="IslandCaller.Plugin2/IslandCaller.Plugin2.csproj" />
+  <Project Path="IslandCaller.NativeGlass/IslandCaller.NativeGlass.vcxproj" Id="9082bf6c-695b-4d22-aadd-129560df2816">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="IslandCaller.GlassTest/IslandCaller.GlassTest.csproj">
+    <BuildDependency Project="IslandCaller.NativeGlass/IslandCaller.NativeGlass.vcxproj" />
+  </Project>
+  <Project Path="IslandCaller.Plugin2/IslandCaller.Plugin2.csproj">
+    <BuildDependency Project="IslandCaller.NativeGlass/IslandCaller.NativeGlass.vcxproj" />
+  </Project>
   <Project Path="IslandCaller.UrlHandler/IslandCaller.UrlHandler.csproj" Id="1543d28d-4989-42b5-a59e-939bd695487e" />
 </Solution>

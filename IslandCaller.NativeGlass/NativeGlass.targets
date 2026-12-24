@@ -1,0 +1,21 @@
+<Project>
+  <PropertyGroup>
+    <GlassRoot>$(MSBuildThisFileDirectory)</GlassRoot>
+    <UsePrebuiltNativeGlass Condition="'$(UsePrebuiltNativeGlass)' == '' and '$(SolutionName)' == 'IslandCaller.Managed'">true</UsePrebuiltNativeGlass>
+    <GlassBinary Condition="'$(UsePrebuiltNativeGlass)' == 'true'">$(GlassRoot)prebuilt\win-x64\IslandCaller.NativeGlass.dll</GlassBinary>
+    <GlassBinary Condition="'$(UsePrebuiltNativeGlass)' != 'true'">$(GlassRoot)bin\x64\$(Configuration)\IslandCaller.NativeGlass.dll</GlassBinary>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(GlassRoot)NativeGlass.cs" Link="Services\NativeGlass.cs" />
+    <None Include="$(GlassBinary)"
+          Condition="'$(OS)' == 'Windows_NT'" Link="IslandCaller.NativeGlass.dll"
+          CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+  <Target Name="CheckPrebuiltGlass" BeforeTargets="PrepareForBuild" Condition="'$(UsePrebuiltNativeGlass)' == 'true'">
+    <Error Condition="!Exists('$(GlassBinary)')" Text="Missing prebuilt NativeGlass DLL at $(GlassBinary)" />
+    <Message Importance="High" Text="Using prebuilt NativeGlass: $(GlassBinary)" />
+  </Target>
+  <Import Project="BuildNative.targets" />
+  <Target Name="BuildStandaloneGlass" BeforeTargets="PrepareForBuild" DependsOnTargets="BuildNativeGlass"
+          Condition="'$(BuildingSolutionFile)' != 'true' and '$(BuildingInsideVisualStudio)' != 'true'" />
+</Project>

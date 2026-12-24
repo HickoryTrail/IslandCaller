@@ -32,6 +32,7 @@ public partial class PersonalCall : Window,INotifyPropertyChanged
         windowTopmostHelper.EnsureNoActivate(this);
         ScheduleOutsideClickCloseMonitor();
 
+        if (_positionInitializedBeforeShow) return;
         if (Owner == null)
         {
             var screen = Screens.Primary; // 主屏幕
@@ -45,10 +46,7 @@ public partial class PersonalCall : Window,INotifyPropertyChanged
             return;
         }
 
-        if (!_positionInitializedBeforeShow)
-        {
-            PositionNearOwner(Owner);
-        }
+        PositionNearOwner(Owner);
     }
     private void CancelButton_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -118,12 +116,26 @@ public partial class PersonalCall : Window,INotifyPropertyChanged
         var screenBounds = screen.Bounds;
 
         var ownerScaling = owner.RenderScaling;
-        var thisScaling = RenderScaling;
 
         var ownerLeft = ownerWindow.Position.X;
         var ownerTop = ownerWindow.Position.Y;
         var ownerWidth = (int)Math.Round(owner.Bounds.Width * ownerScaling);
         var ownerHeight = (int)Math.Round(owner.Bounds.Height * ownerScaling);
+        PositionNearBounds(screenBounds, ownerLeft, ownerTop, ownerWidth, ownerHeight, RenderScaling);
+    }
+
+    internal void ShowNearMini(PixelPoint point, double scale)
+    {
+        var screen = Screens.ScreenFromPoint(point) ?? Screens.Primary!;
+        int size = (int)Math.Round(80 * scale * screen.Scaling);
+        PositionNearBounds(screen.Bounds, point.X, point.Y, size, size, screen.Scaling);
+        _positionInitializedBeforeShow = true;
+        Show();
+    }
+
+    private void PositionNearBounds(PixelRect screenBounds, int ownerLeft, int ownerTop,
+        int ownerWidth, int ownerHeight, double thisScaling)
+    {
         var ownerRight = ownerLeft + ownerWidth;
         var ownerBottom = ownerTop + ownerHeight;
         var ownerCenterX = ownerLeft + ownerWidth / 2.0;
