@@ -210,6 +210,8 @@ islandcaller://call?count=3&gender=male
 
 [开发指南](docs/DEVELOPMENT.md)
 
+[本地打包](docs/DEVELOPMENT.md) 和 GitHub Actions 共用 Windows Release 构建脚本。`IslandCaller.Plugin2.cipx` 根目录随附 `IslandCaller.UrlHandler.exe` 和 `IslandCaller.NativeGlass.dll`，包内不含 PDB 调试符号。
+
 发布流程由 GitHub Actions 自动完成：推送 `x.x.x.x` 格式的四段版本号 tag 后，CI 会构建插件、生成 `IslandCaller.Plugin2.cipx` 及其 MD5，并以 [docs/CHANGELOG](docs/CHANGELOG) 中对应版本的更新日志作为发布说明创建 GitHub Release。
 
 ## 反馈与贡献

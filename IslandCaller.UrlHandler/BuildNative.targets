@@ -1,0 +1,11 @@
+<Project>
+  <Target Name="BuildUrlHandler"
+          Condition="'$(UsePrebuiltUrlHandler)' != 'true' and '$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="&quot;$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe&quot; -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find MSBuild\Current\Bin\MSBuild.exe"
+          ConsoleToMSBuild="true" StandardOutputImportance="Low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="UrlHandlerMSBuild" />
+    </Exec>
+    <Error Condition="'$(UrlHandlerMSBuild)' == ''" Text="Install Visual Studio Desktop development with C++ and Windows SDK." />
+    <Exec Command="&quot;$(UrlHandlerMSBuild)&quot; &quot;$(MSBuildThisFileDirectory)IslandCaller.UrlHandler.vcxproj&quot; /p:Platform=x64 /p:Configuration=$(Configuration) /v:minimal /nologo" />
+  </Target>
+</Project>

@@ -12,6 +12,9 @@
   </Project>
   <Project Path="IslandCaller.Plugin2/IslandCaller.Plugin2.csproj">
     <BuildDependency Project="IslandCaller.NativeGlass/IslandCaller.NativeGlass.vcxproj" />
+    <BuildDependency Project="IslandCaller.UrlHandler/IslandCaller.UrlHandler.vcxproj" />
   </Project>
-  <Project Path="IslandCaller.UrlHandler/IslandCaller.UrlHandler.csproj" Id="1543d28d-4989-42b5-a59e-939bd695487e" />
+  <Project Path="IslandCaller.UrlHandler/IslandCaller.UrlHandler.vcxproj" Id="1543d28d-4989-42b5-a59e-939bd695487e">
+    <Platform Project="x64" />
+  </Project>
 </Solution>

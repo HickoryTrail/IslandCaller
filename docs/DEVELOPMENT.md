@@ -8,6 +8,12 @@
 | 改点名业务、设置或插件预热 | 同上 | 启动 ClassIsland 加载 Plugin2 |
 | 改 C++、HLSL 或跨语言接口 | [IslandCaller.slnx](../IslandCaller.slnx) | 先用 GlassTest 调试，再用 ClassIsland 验证接入 |
 
+**调试 UrlHandler**
+
+Plugin2 通过 [UrlHandler.targets](../IslandCaller.UrlHandler/UrlHandler.targets) 将 EXE 复制到构建和发布目录。托管解决方案默认使用仓库随附的 `IslandCaller.UrlHandler/prebuilt/win-x64/IslandCaller.UrlHandler.exe`。单独构建 Plugin2 时，`UsePrebuiltNativeGlass=true` 同时选择两份预编译文件，可用 `UsePrebuiltUrlHandler` 单独覆盖。GlassTest 只需要 NativeGlass。
+
+完整解决方案按配置从源码生成 EXE 和 PDB。调试 C++ 时可将 UrlHandler 设为启动项目，将 `"islandcaller://call?count=1&gender=all"` 作为命令参数，并启动已开启 IPC 的 ClassIsland。Build 工作流的 `UrlHandler-win-x64-Release` 产物包含同一次构建的 EXE 和 PDB。
+
 **F5 和 Ctrl+F5 分别会加载哪一份 DLL？**
 
 选择 DLL 的条件在 [NativeGlass.targets](../IslandCaller.NativeGlass/NativeGlass.targets) 和 [BuildNative.targets](../IslandCaller.NativeGlass/BuildNative.targets) 中。构建发生在宿主启动之前。F5 附加调试器，Ctrl+F5 直接运行，两者都沿用当前的 Debug 或 Release 配置。项目没有按调试器是否附加来切换原生库。
@@ -76,7 +82,7 @@ Plugin2 是类库。先构建插件，让 ClassIsland 加载包含 `manifest.yml
 
 **修改原生代码和更新预编译库**
 
-完整解决方案包含 .NET 11 的 UrlHandler。安装对应 SDK、Visual Studio 的 C++ 桌面开发工作负载和 Windows SDK。主解决方案通过项目依赖先构建 NativeGlass。单独在命令行构建 C# 项目时，[构建目标](../IslandCaller.NativeGlass/BuildNative.targets) 默认通过 vswhere 查找 Visual Studio MSBuild。原生项目静态链接 MSVC 运行库，构建时编译 HLSL 并嵌入 DLL。[共享构建配置](../IslandCaller.NativeGlass/NativeGlass.targets) 将 DLL 复制到输出和发布目录。
+完整解决方案包含 NativeGlass 和 UrlHandler 两个 C++ 项目。安装 .NET 10 SDK、Visual Studio 的 C++ 桌面开发工作负载和 Windows SDK。主解决方案通过项目依赖先构建 NativeGlass 和 UrlHandler。单独在命令行构建 C# 项目时，[构建目标](../IslandCaller.NativeGlass/BuildNative.targets) 默认通过 vswhere 查找 Visual Studio MSBuild。两个原生项目都静态链接 MSVC 运行库。NativeGlass 在构建时编译 HLSL 并嵌入 DLL。[共享构建配置](../IslandCaller.NativeGlass/NativeGlass.targets) 将 DLL 复制到输出和发布目录。
 
 ~~~powershell
 dotnet build IslandCaller.slnx -c Debug
@@ -86,6 +92,7 @@ dotnet run --project IslandCaller.GlassTest -c Debug
 需要跟进 C++ 断点时，启用本机代码调试并检查加载的 DLL 与 PDB 是否来自同一次 Debug 构建。修改原生实现后，先验证源码构建，再更新仓库随附的 Release DLL 并复测预编译路径。
 
 ~~~powershell
+./scripts/Build-UrlHandler.ps1 -OutputDirectory IslandCaller.UrlHandler/prebuilt/win-x64
 dotnet build IslandCaller.NativeGlass/IslandCaller.NativeGlass.vcxproj -c Release --no-restore
 Copy-Item IslandCaller.NativeGlass/bin/x64/Release/IslandCaller.NativeGlass.dll IslandCaller.NativeGlass/prebuilt/win-x64/ -Force
 dotnet run --project IslandCaller.GlassTest -c Debug -p:UsePrebuiltNativeGlass=true -- --smoke
@@ -98,4 +105,6 @@ dotnet build IslandCaller.slnx -c Release
 .\scripts\Package-Release.ps1 -Version x.x.x.x
 ~~~
 
-将版本号占位符替换为实际的四段版本号。[打包脚本](../scripts/Package-Release.ps1) 收集插件输出目录顶层文件（排除 PDB）和发布后的 UrlHandler。GlassTest 的独立字体留在测试项目中。
+将版本号占位符替换为实际的四段版本号。日常构建、标签发布和本地打包都在 Windows x64 上运行 [Package-Release.ps1](../scripts/Package-Release.ps1)，从源码构建 Release 版本的 UrlHandler 和 NativeGlass。托管调试使用的预编译文件不参与打包。
+
+脚本收集插件输出目录的顶层文件，排除 PDB，并检查最终 CIPX。包根目录必须包含非空的 `IslandCaller.Plugin2.dll`、`manifest.yml`、`IslandCaller.UrlHandler.exe` 和 `IslandCaller.NativeGlass.dll`。任意目录含 PDB 都会导致检查失败。UrlHandler 调试符号可从 Build 工作流的独立调试产物获取。GlassTest 的独立字体留在测试项目中。
